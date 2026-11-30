@@ -52,6 +52,14 @@ struct LLMEmbedder : public Conditioner {
                    : 0;
     }
 
+    LLM::LLMRunner* text_generation_llm() override {
+        return llm->config.arch == LLM::LLMArch::QWEN3_VL && llm->supports_kv_cache() && llm->model.has_lm_head() ? llm.get() : nullptr;
+    }
+
+    Tokenizer* text_generation_tokenizer() override {
+        return tokenizer.get();
+    }
+
     bool supports_multimodal_prompt() const override {
         return llm->enable_vision && sd_version_is_minimax_h3(version) &&
                version != VERSION_MINIMAX_H3_IMAGE && version != VERSION_P_H3_IMAGE;
@@ -140,6 +148,13 @@ struct LLMEmbedder : public Conditioner {
                     sd_format("%s requires the MiniMax-H3 Qwen3-VL-32B text encoder or Qwen3-VL-4B with the P-H3-Image (or a ClipProj) text connector, or Qwen3-VL-8B with a ClipProj projection",
                               sd_version_name(version)));
             }
+        }
+        // An LM head (llama.cpp's "output") lets the Qwen3-VL text encoder also write text. Weights load on
+        // first use, so image generation never reads it.
+        if (arch == LLM::LLMArch::QWEN3_VL && llm->supports_kv_cache() &&
+            tensor_storage_map.count("text_encoders.llm.lm_head.weight") != 0) {
+            std::map<std::string, ggml_tensor*> head;
+            llm->init_lm_head(tensor_storage_map, "text_encoders.llm", head);
         }
         int pad_id = 151643;
         if (arch == LLM::LLMArch::MISTRAL_SMALL_3_2 || arch == LLM::LLMArch::MINISTRAL_3_3B) {

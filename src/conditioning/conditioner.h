@@ -110,8 +110,16 @@ struct ConditionerParams {
     std::shared_ptr<sd::TextualInversion> textual_inversion;
 };
 
+namespace LLM {
+    struct LLMRunner;
+}
+class Tokenizer;
+
 struct Conditioner {
     virtual int resolve_clip_skip(int) const { return 0; }
+    // The causal LLM and its tokenizer when the conditioner can also write text (a prompt enhancer).
+    virtual LLM::LLMRunner* text_generation_llm() { return nullptr; }
+    virtual Tokenizer* text_generation_tokenizer() { return nullptr; }
     virtual bool supports_prompt_images() const { return false; }
     virtual size_t max_reference_images() const { return 0; }
     virtual bool supports_multimodal_prompt() const { return false; }

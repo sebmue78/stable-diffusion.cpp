@@ -913,6 +913,20 @@ namespace sd {
         sync_residency(session);
     }
 
+    bool ExecutionEngine::reserve_runtime_bytes(ExecutionSession& session, ggml_backend_t backend, size_t bytes) {
+        auto manager = session.residency_manager_.lock();
+        if (!manager) {
+            return true;
+        }
+        DeviceMemoryRequest request;
+        request.compute_backend          = backend;
+        request.owner_id                 = session.owner_id();
+        request.pending_allocation_bytes = bytes;
+        request.runtime_resident_bytes   = session.resident_bytes(backend);
+        request.max_backend_bytes        = session.max_backend_bytes_;
+        return ensure_capacity(*manager, request, {}, {}, {});
+    }
+
     void ExecutionEngine::sync_residency(ExecutionSession& session) {
         if (auto manager = session.residency_manager_.lock()) {
             manager->update_runtime_residency(session.owner_id(), session.backend_, session.resident_bytes(session.backend_));

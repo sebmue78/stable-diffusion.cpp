@@ -1,6 +1,7 @@
 #ifndef __SD_DGL_MODELS_TEXT_ENCODER_H__
 #define __SD_DGL_MODELS_TEXT_ENCODER_H__
 
+#include "conditioning/text_generation.h"
 #include "core/tensor.hpp"
 #include "dgl/models/fwd.h"
 #include "dgl/models/model_runtime.h"
@@ -53,6 +54,10 @@ namespace sd::dgl::models {
         bool supports_textual_inversion() const;
         SDCondition get_learned_condition(const ConditionerParams& params);
         PhotoMakerPrompt encode_photomaker_prompt(ConditionerParams params, const Tensor<float>& tokens);
+        bool supports_text_generation();
+        sd::text::GenerationResult generate_text(const sd::text::GenerationRequest& request,
+                                                 const std::function<bool(const std::string&)>& on_piece,
+                                                 const std::function<bool()>& cancelled);
     };
 }
 

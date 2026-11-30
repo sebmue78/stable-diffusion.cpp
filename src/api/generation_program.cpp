@@ -200,6 +200,15 @@ namespace sd::api {
                  {"vae_options", arguments(vae_options)}}};
     }
 
+    GenerationProgram text_encoder_program(GenerationContext& context) {
+        const auto& definition = context.model.definition(context);
+        const auto components  = component_bindings(context.model.config.context, definition);
+        GenerationProgram program;
+        program.source = "fn main() {\n    return load_text_encoder(" + literal(components.values.at("text_path")) +
+                         components.fields.at("text_options") + ")\n}\n";
+        return program;
+    }
+
     static GenerationProgram generation_program(GenerationContext& context, const ImageConfig& image, const sd_opt_t* explicit_options, int64_t seed, const VideoConfig* video) {
         auto& model            = context.model;
         const auto& definition = model.definition(context);

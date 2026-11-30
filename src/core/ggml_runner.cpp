@@ -184,6 +184,10 @@ void GGMLRunner::release_param_tensors(const std::vector<ggml_tensor*>& params) 
     execution_engine_->release_params(execution_session_, params);
 }
 
+bool GGMLRunner::reserve_runtime_bytes(size_t bytes) {
+    return execution_engine_->reserve_runtime_bytes(execution_session_, runtime_backend, bytes);
+}
+
 void GGMLRunner::sync_runtime_residency() {
     execution_engine_->refresh_residency(execution_session_);
 }

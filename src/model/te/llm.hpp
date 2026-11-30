@@ -2914,6 +2914,12 @@ namespace LLM {
                 kv_cache_.k.push_back(ggml_new_tensor_2d(kv_cache_.ctx, GGML_TYPE_F16, row, capacity));
                 kv_cache_.v.push_back(ggml_new_tensor_2d(kv_cache_.ctx, GGML_TYPE_F16, row, capacity));
             }
+            // Other models' weights make room on the device first; the planner only sees its own buffers.
+            const size_t kv_bytes = 2 * static_cast<size_t>(config.num_layers) * ggml_row_size(GGML_TYPE_F16, row) * capacity;
+            if (!reserve_runtime_bytes(kv_bytes)) {
+                LOG_WARN("%s: no room was made for the %.2f MB KV cache; trying to allocate it anyway",
+                         get_desc().c_str(), kv_bytes / (1024.0 * 1024.0));
+            }
             kv_cache_.buffer = ggml_backend_alloc_ctx_tensors(kv_cache_.ctx, runtime_backend);
             if (kv_cache_.buffer == nullptr) {
                 LOG_ERROR("%s failed to allocate the KV cache for %" PRId64 " tokens", get_desc().c_str(), capacity);

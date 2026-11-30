@@ -241,6 +241,59 @@ enum sd_cancel_mode_t {
 
 SD_API void sd_cancel_generation(sd_ctx_t* sd_ctx, enum sd_cancel_mode_t mode);
 
+// Text generation with the LLM text encoder (e.g. a prompt enhancer on Qwen-Image 2.1's Qwen3-VL).
+// Needs a Qwen3-VL text encoder whose file has an LM head (llama.cpp's "output").
+
+typedef struct {
+    float temperature;       // <= 0: greedy
+    float top_p;             // >= 1: off
+    int top_k;               // <= 0: off
+    float presence_penalty;  // subtracted from tokens already generated; 0: off
+    int64_t seed;            // < 0: random; the seed used is returned in sd_text_gen_result_t
+} sd_text_sample_params_t;
+
+typedef struct {
+    const char* system_prompt;          // NULL or "": no system turn
+    const char* prompt;
+    const sd_tensor_t* const* images;   // U8 [C,W,H], C 1 to 4; shown before the prompt, labelled <image1>, ... when several
+    int images_count;
+    int image_max_pixels;  // 0: images as given, rounded to the vision patch grid
+    int max_tokens;
+    sd_text_sample_params_t sample_params;
+} sd_text_gen_params_t;
+
+enum sd_text_finish_reason_t {
+    SD_TEXT_FINISH_STOP,       // end-of-turn token
+    SD_TEXT_FINISH_LENGTH,     // max_tokens reached
+    SD_TEXT_FINISH_CANCELLED,  // the callback returned false, or sd_cancel_generation()
+};
+
+typedef struct {
+    int64_t seed;
+    int prompt_tokens;
+    int generated_tokens;
+    enum sd_text_finish_reason_t finish_reason;
+    float prepare_s;  // loading the text encoder
+    float image_s;    // vision encoder
+    float prefill_s;  // prompt processing up to the first token
+    float decode_s;   // the remaining tokens
+} sd_text_gen_result_t;
+
+// Receives the text in complete UTF-8 pieces as it is generated; return false to stop.
+typedef bool (*sd_text_cb_t)(const char* piece, void* data);
+
+SD_API void sd_text_gen_params_init(sd_text_gen_params_t* params);
+// Loads the text encoder if needed. Failures use sd_get_last_error().
+SD_API sd_status_t sd_ctx_supports_text_generation(sd_ctx_t* ctx, bool* supported_out);
+// *text_out receives the whole text (free it with sd_free_text). on_piece and result_out may be NULL.
+SD_API sd_status_t sd_generate_text(sd_ctx_t* ctx,
+                                    const sd_text_gen_params_t* params,
+                                    sd_text_cb_t on_piece,
+                                    void* data,
+                                    char** text_out,
+                                    sd_text_gen_result_t* result_out);
+SD_API void sd_free_text(char* text);
+
 // Results
 
 typedef enum {

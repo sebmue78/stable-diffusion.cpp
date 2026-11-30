@@ -250,6 +250,8 @@ protected:
 
     void release_param_tensors(const std::vector<ggml_tensor*>& params);
 
+    bool reserve_runtime_bytes(size_t bytes);
+
 public:
     bool runner_start();
 

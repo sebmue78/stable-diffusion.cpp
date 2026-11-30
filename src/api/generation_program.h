@@ -28,6 +28,8 @@ namespace sd::api {
     void prepare_hires_program(GenerationTemplate& request);
     void prepare_prompt_images(GenerationTemplate& request);
     void prepare_h3_references(GenerationTemplate& request, const std::string& first, const std::string& last);
+    // A program that loads (or reuses) the context's text encoder and returns it.
+    GenerationProgram text_encoder_program(GenerationContext& context);
 }
 
 #endif  // __SD_API_GENERATION_PROGRAM_H__

@@ -87,6 +87,24 @@ namespace sd::dgl::models {
         return cond_stage_model->supports_multimodal_prompt();
     }
 
+    bool TextEncoder::supports_text_generation() {
+        Model::ExecutionScope scope(*this);
+        scope.require_ready();
+        return cond_stage_model->text_generation_llm() != nullptr && cond_stage_model->text_generation_tokenizer() != nullptr;
+    }
+
+    sd::text::GenerationResult TextEncoder::generate_text(const sd::text::GenerationRequest& request,
+                                                          const std::function<bool(const std::string&)>& on_piece,
+                                                          const std::function<bool()>& cancelled) {
+        Model::ExecutionScope scope(*this);
+        scope.require_ready();
+        auto* llm       = cond_stage_model->text_generation_llm();
+        auto* tokenizer = cond_stage_model->text_generation_tokenizer();
+        if (!llm || !tokenizer)
+            throw std::runtime_error("text generation needs a Qwen3-VL text encoder with an LM head");
+        return sd::text::generate(*llm, *tokenizer, n_threads, request, on_piece, cancelled);
+    }
+
     PhotoMakerPrompt TextEncoder::encode_photomaker_prompt(ConditionerParams params, const Tensor<float>& tokens) {
         if (tokens.empty() || tokens.dim() != 2 || tokens.shape()[0] != 2048 || tokens.shape()[1] > 75)
             throw std::runtime_error("PhotoMaker tokens must have shape [2048, slots] with up to 75 slots");

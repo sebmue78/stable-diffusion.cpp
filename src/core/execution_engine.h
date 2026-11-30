@@ -106,6 +106,8 @@ namespace sd {
         void refresh_residency(ExecutionSession& session) { sync_residency(session); }
         // Frees the compute buffer and moves `params` off the compute device between graphs.
         void release_params(ExecutionSession& session, const std::vector<ggml_tensor*>& params);
+        // Makes room for `bytes` the runner allocates itself on `backend` (moves other weights off the device).
+        bool reserve_runtime_bytes(ExecutionSession& session, ggml_backend_t backend, size_t bytes);
         bool ensure_capacity(DeviceResidencyManager& manager,
                              const DeviceMemoryRequest& request,
                              const std::vector<ggml_tensor*>& required_params,
