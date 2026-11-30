@@ -61,6 +61,7 @@ struct UpscalerEntry {
     std::string fullpath;
     std::string model_name;
     int scale                = 4;
+    int image_upscale_factor = 0;  // an RGB ESRGAN model's factor; 0 for latent upscalers
     uintmax_t file_size      = 0;
     std::filesystem::file_time_type last_modified;
 };

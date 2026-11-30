@@ -12,6 +12,9 @@ void register_sdapi_endpoints(httplib::Server& svr, ServerRuntime& rt);
 void register_sdcpp_api_endpoints(httplib::Server& svr, ServerRuntime& rt);
 void register_dgl_endpoints(httplib::Server& svr, ServerRuntime& rt);
 void register_model_endpoints(httplib::Server& svr, ServerRuntime& rt);
+// Kokon: /sdcpp/v1/upscale and /sdcpp/v1/text_gen, and their capability fields.
+void register_kokon_endpoints(httplib::Server& svr, ServerRuntime& rt);
+json kokon_capabilities(const ServerRuntime& runtime);
 
 class RuntimeRoutes {
     httplib::Server& server_;

@@ -273,6 +273,7 @@ static json make_capabilities_json(ServerRuntime& runtime) {
             available_upscalers.push_back({
                 {"name", entry.name},
                 {"model", true},
+                {"image_upscale", entry.image_upscale_factor > 0},
             });
         }
     }
@@ -383,6 +384,7 @@ static json make_capabilities_json(ServerRuntime& runtime) {
     result["loras"]                  = available_loras;
     result["upscalers"]              = available_upscalers;
     result["preview_modes"]          = make_preview_modes_json();
+    result.update(kokon_capabilities(runtime));
     return result;
 }
 

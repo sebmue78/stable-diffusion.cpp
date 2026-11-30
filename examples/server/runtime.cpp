@@ -530,7 +530,8 @@ void refresh_upscaler_cache(ServerRuntime& rt) {
                            cached.file_size == upscaler_entry.file_size &&
                            (!time_ec && cached.last_modified == upscaler_entry.last_modified);
                 });
-                const int scale              = previous != previous_cache.end() ? previous->scale : sd_upscaler_probe_scale(upscaler_entry.fullpath.c_str());
+                const int scale              = previous != previous_cache.end() ? previous->image_upscale_factor : sd_upscaler_probe_scale(upscaler_entry.fullpath.c_str());
+                upscaler_entry.image_upscale_factor = scale > 0 ? scale : 0;
                 upscaler_entry.scale         = scale > 0 ? scale : 4;
                 upscaler_entry.model_name    = "ESRGAN_" + std::to_string(upscaler_entry.scale) + "x";
 

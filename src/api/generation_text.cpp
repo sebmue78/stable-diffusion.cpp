@@ -6,6 +6,7 @@
 #include "api/generation.h"
 #include "api/generation_program.h"
 #include "dgl/models/text_encoder.h"
+#include "model_loader.h"
 
 namespace sd::api {
     namespace {
@@ -126,4 +127,19 @@ sd_status_t sd_generate_text(sd_ctx_t* context,
 
 void sd_free_text(char* text) {
     std::free(text);
+}
+
+bool sd_llm_file_has_lm_head(const char* llm_path) {
+    if (!llm_path || !*llm_path)
+        return false;
+    try {
+        ModelLoader loader;
+        if (!loader.init_from_file_and_convert_name(llm_path, "text_encoders.llm."))
+            return false;
+        for (const auto& name : loader.get_tensor_names())
+            if (name == "text_encoders.llm.lm_head.weight")
+                return true;
+    } catch (...) {
+    }
+    return false;
 }

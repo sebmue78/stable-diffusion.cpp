@@ -293,6 +293,8 @@ SD_API sd_status_t sd_generate_text(sd_ctx_t* ctx,
                                     char** text_out,
                                     sd_text_gen_result_t* result_out);
 SD_API void sd_free_text(char* text);
+// Reads only the file's tensor names: whether this LLM text encoder file has an LM head.
+SD_API bool sd_llm_file_has_lm_head(const char* llm_path);
 
 // Results
 

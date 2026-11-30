@@ -158,6 +158,7 @@ int main(int argc, const char** argv) {
     register_openai_api_endpoints(svr, runtime);
     register_sdapi_endpoints(svr, runtime);
     register_sdcpp_api_endpoints(svr, runtime);
+    register_kokon_endpoints(svr, runtime);
     register_dgl_endpoints(svr, runtime);
     register_model_endpoints(svr, runtime);
 
