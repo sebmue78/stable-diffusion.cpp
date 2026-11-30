@@ -904,6 +904,15 @@ namespace sd {
         session.started_ = false;
     }
 
+    void ExecutionEngine::release_params(ExecutionSession& session, const std::vector<ggml_tensor*>& params) {
+        GGML_ASSERT(!session.executing_);
+        session.workspace_.release();
+        if (auto manager = session.residency_manager_.lock()) {
+            manager->evict_compute_backend_params(params);
+        }
+        sync_residency(session);
+    }
+
     void ExecutionEngine::sync_residency(ExecutionSession& session) {
         if (auto manager = session.residency_manager_.lock()) {
             manager->update_runtime_residency(session.owner_id(), session.backend_, session.resident_bytes(session.backend_));

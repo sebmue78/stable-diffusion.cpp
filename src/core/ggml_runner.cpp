@@ -180,6 +180,10 @@ GGMLRunner::GGMLRunner(ggml_backend_t backend,
     execution_session_.set_persistent_bytes([this](ggml_backend_t b) { return persistent_buffer_bytes(b); });
 }
 
+void GGMLRunner::release_param_tensors(const std::vector<ggml_tensor*>& params) {
+    execution_engine_->release_params(execution_session_, params);
+}
+
 void GGMLRunner::sync_runtime_residency() {
     execution_engine_->refresh_residency(execution_session_);
 }

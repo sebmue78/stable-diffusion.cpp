@@ -248,6 +248,8 @@ protected:
 
     void sync_runtime_residency();
 
+    void release_param_tensors(const std::vector<ggml_tensor*>& params);
+
 public:
     bool runner_start();
 

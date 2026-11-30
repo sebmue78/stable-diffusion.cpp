@@ -104,6 +104,8 @@ namespace sd {
         void clear_cache(ExecutionSession& session);
         void discard_graph(ExecutionSession& session);
         void refresh_residency(ExecutionSession& session) { sync_residency(session); }
+        // Frees the compute buffer and moves `params` off the compute device between graphs.
+        void release_params(ExecutionSession& session, const std::vector<ggml_tensor*>& params);
         bool ensure_capacity(DeviceResidencyManager& manager,
                              const DeviceMemoryRequest& request,
                              const std::vector<ggml_tensor*>& required_params,
