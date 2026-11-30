@@ -242,6 +242,12 @@ protected:
         return !execution_session_.cache().empty();
     }
 
+    // Buffers a runner owns across graphs besides its caches (e.g. an LLM KV cache), so the
+    // residency manager can account for them.
+    virtual size_t persistent_buffer_bytes(ggml_backend_t backend) const { return 0; }
+
+    void sync_runtime_residency();
+
 public:
     bool runner_start();
 

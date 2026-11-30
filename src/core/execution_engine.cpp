@@ -803,9 +803,12 @@ namespace sd {
     }
 
     size_t ExecutionSession::resident_bytes(ggml_backend_t backend) const {
-        size_t bytes = workspace_.bytes(backend);
+        size_t bytes   = workspace_.bytes(backend);
+        const auto add = [](size_t a, size_t b) { return b > SIZE_MAX - a ? SIZE_MAX : a + b; };
+        if (persistent_bytes_) {
+            bytes = add(bytes, persistent_bytes_(backend));
+        }
         if (backend == backend_) {
-            const auto add = [](size_t a, size_t b) { return b > SIZE_MAX - a ? SIZE_MAX : a + b; };
             bytes          = add(bytes, cache_.resident_bytes(ggml_backend_get_device(backend)));
             bytes          = add(bytes, cut_cache_.resident_bytes(ggml_backend_get_device(backend)));
         }

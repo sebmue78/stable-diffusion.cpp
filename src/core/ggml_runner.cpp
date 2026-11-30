@@ -177,6 +177,11 @@ GGMLRunner::GGMLRunner(ggml_backend_t backend,
       residency_manager(manager) {
     GGML_ASSERT(runtime_backend != nullptr);
     alloc_params_ctx();
+    execution_session_.set_persistent_bytes([this](ggml_backend_t b) { return persistent_buffer_bytes(b); });
+}
+
+void GGMLRunner::sync_runtime_residency() {
+    execution_engine_->refresh_residency(execution_session_);
 }
 
 GGMLRunner::~GGMLRunner() {

@@ -63,6 +63,8 @@ namespace sd {
         bool executing_              = false;
         bool segmented_compute_      = false;
         bool prefetch_enabled_       = false;
+        // Buffers the runner owns across graphs besides its caches (e.g. an LLM KV cache).
+        std::function<size_t(ggml_backend_t)> persistent_bytes_;
 
         size_t resident_bytes(ggml_backend_t backend) const;
         uintptr_t owner_id() const { return reinterpret_cast<uintptr_t>(this); }
@@ -80,6 +82,7 @@ namespace sd {
         void set_layer_split_enabled(bool enabled);
         void set_backend_limits(const std::vector<size_t>& limits);
         void set_runtime_backends(const std::vector<ggml_backend_t>& backends);
+        void set_persistent_bytes(std::function<size_t(ggml_backend_t)> bytes) { persistent_bytes_ = std::move(bytes); }
     };
 
     class ExecutionEngine final : public weights::CapacityProvider {
@@ -100,6 +103,7 @@ namespace sd {
         void end(ExecutionSession& session);
         void clear_cache(ExecutionSession& session);
         void discard_graph(ExecutionSession& session);
+        void refresh_residency(ExecutionSession& session) { sync_residency(session); }
         bool ensure_capacity(DeviceResidencyManager& manager,
                              const DeviceMemoryRequest& request,
                              const std::vector<ggml_tensor*>& required_params,
