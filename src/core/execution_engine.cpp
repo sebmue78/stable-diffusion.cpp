@@ -914,8 +914,7 @@ namespace sd {
     }
 
     bool ExecutionEngine::reserve_runtime_bytes(ExecutionSession& session, ggml_backend_t backend, size_t bytes) {
-        auto manager = session.residency_manager_.lock();
-        if (!manager) {
+        if (!manager_ || session.residency_manager_.expired()) {
             return true;
         }
         DeviceMemoryRequest request;
@@ -924,7 +923,7 @@ namespace sd {
         request.pending_allocation_bytes = bytes;
         request.runtime_resident_bytes   = session.resident_bytes(backend);
         request.max_backend_bytes        = session.max_backend_bytes_;
-        return ensure_capacity(*manager, request, {}, {}, {});
+        return ensure_capacity(*manager_, request, {}, {}, {});
     }
 
     void ExecutionEngine::sync_residency(ExecutionSession& session) {
