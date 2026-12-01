@@ -539,6 +539,7 @@ namespace sd {
     }
 
     bool GraphExecution::execute_graph(ggml_cgraph* graph, int n_threads, bool no_return, const std::function<bool()>& read_outputs) {
+        session_.replayable_graph_ = nullptr;
         if (!assign_graph_cut_layer_split_backends(graph)) {
             return false;
         }
@@ -749,6 +750,10 @@ namespace sd {
             if (!execute_segment(segment_graph, n_threads, [&]() { weights.submit_next(); })) {
                 return fail_segment("execution");
             }
+            if (!segmented && !is_multi_device()) {
+                session_.replayable_graph_ = graph;
+                session_.replayable_epoch_ = session_.workspace_.epoch();
+            }
             auto cache_status = session_.cache_.capture(segment_graph);
             if (cache_status == GGML_STATUS_SUCCESS) {
                 cache_status = session_.cut_cache_.capture(graph, segment, task_.description.c_str());
@@ -911,6 +916,29 @@ namespace sd {
             manager->evict_compute_backend_params(params);
         }
         sync_residency(session);
+    }
+
+    bool ExecutionEngine::can_replay(const ExecutionSession& session, ggml_cgraph* graph) const {
+        return graph != nullptr && !session.executing_ && session.replayable_graph_ == graph &&
+               session.replayable_epoch_ == session.workspace_.epoch();
+    }
+
+    bool ExecutionEngine::replay(ExecutionSession& session, ggml_cgraph* graph, int n_threads) {
+        if (!can_replay(session, graph)) {
+            return false;
+        }
+        session.executing_ = true;
+        bool ok            = false;
+        try {
+            ok = session.workspace_.recompute(graph, n_threads);
+        } catch (const std::exception& error) {
+            LOG_ERROR("graph replay failed on %s: %s", ggml_backend_name(session.backend_), error.what());
+        }
+        session.executing_ = false;
+        if (!ok) {
+            session.replayable_graph_ = nullptr;
+        }
+        return ok;
     }
 
     bool ExecutionEngine::reserve_runtime_bytes(ExecutionSession& session, ggml_backend_t backend, size_t bytes) {

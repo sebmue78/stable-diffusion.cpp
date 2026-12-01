@@ -165,6 +165,19 @@ protected:
     ggml_tensor* zero_int_tensor  = nullptr;
 
     std::map<ggml_tensor*, const void*> backend_tensor_data_map;
+
+    // The last graph of compute_reusable(), kept with its compute context while the workspace still holds
+    // its allocation: a call with the same key only copies the inputs and runs it again.
+    struct ReusableGraph {
+        bool valid          = false;
+        uint64_t key        = 0;
+        ggml_cgraph* graph  = nullptr;
+        ggml_tensor* output = nullptr;
+        std::vector<std::pair<const ggml_tensor*, const void*>> params_data;  // weights must not move
+    };
+    ReusableGraph reusable_graph_;
+    bool keep_graph_         = false;
+    ggml_cgraph* last_graph_ = nullptr;
     std::vector<std::pair<ggml_tensor*, std::string>> debug_tensors;
     const std::string final_result_name = "ggml_runner_final_result_tensor";
 
@@ -251,6 +264,11 @@ protected:
     void release_param_tensors(const std::vector<ggml_tensor*>& params);
 
     bool reserve_runtime_bytes(size_t bytes);
+
+    // Like compute(get_graph, n_threads, false) for graphs that keep their structure between calls and only
+    // change their input data (LLM decode steps). The caller keeps the input data at the addresses the
+    // graph was built with.
+    std::optional<sd::Tensor<float>> compute_reusable(uint64_t key, get_graph_cb_t get_graph, int n_threads);
 
 public:
     bool runner_start();

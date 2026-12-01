@@ -26,6 +26,7 @@ namespace sd {
             std::vector<BackendBufferSize> buffers;
         };
         std::array<CachedMeasurement, 2> measurement_cache_;
+        uint64_t epoch_ = 0;
 
         ggml_backend_sched_t make_scheduler(size_t graph_size, const std::function<bool(size_t)>& ensure_host_memory);
         bool release_scheduler();
@@ -59,6 +60,10 @@ namespace sd {
         ggml_backend_sched_t scheduler() const { return scheduler_; }
         ggml_backend_t cpu_backend() const { return cpu_backend_; }
         size_t bytes(ggml_backend_t backend) const;
+        // Changes whenever graph tensors may have moved: every allocation and every scheduler release.
+        uint64_t epoch() const { return epoch_; }
+        // Runs the graph the scheduler allocated last again, with whatever its inputs now hold.
+        bool recompute(ggml_cgraph* graph, int n_threads);
     };
 }
 

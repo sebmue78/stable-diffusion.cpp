@@ -2323,6 +2323,8 @@ namespace LLM {
         std::array<std::vector<float>, 4> pos_embed_weight_data_;
         LLMKVCache kv_cache_;
         std::vector<int32_t> kv_rows_vec_;
+        // Decode steps run one reused graph, which reads its inputs from these fixed addresses.
+        sd::Tensor<int32_t> decode_ids_ = sd::Tensor<int32_t>::from_vector({0});
 
         static bool check_window_mask_size(int64_t grid_h, int64_t grid_w) {
             // The dense float mask must fit within 256 MiB, including rectangular grids.
@@ -2949,18 +2951,27 @@ namespace LLM {
         // Appends input_ids (only the first call may contain images) to the KV cache and returns the
         // next-token logits: [vocab_size, 1]. Needs init_lm_head() and init_kv_cache(). Weights stay
         // on the compute backend between calls; call runner_end() when the generation is over.
+        static int64_t expanded_token_count(const sd::Tensor<int32_t>& input_ids, const ImageEmbeds& image_embeds) {
+            int64_t n_tokens = input_ids.numel();
+            for (const auto& image_embed : image_embeds) {
+                n_tokens += image_embed.second.shape()[1] - 1;
+            }
+            return n_tokens;
+        }
+
         sd::Tensor<float> compute_logits_cached(const int n_threads,
                                                 const sd::Tensor<int32_t>& input_ids,
                                                 const ImageEmbeds& image_embeds                    = {},
                                                 const DeepStackImageEmbeds& deepstack_image_embeds = {},
                                                 const std::vector<ImageGrid>& image_grids          = {}) {
             GGML_ASSERT(model.has_lm_head());
-            if (!kv_cache_.active() || kv_cache_.n_past + input_ids.numel() > kv_cache_.capacity) {
+            if (!kv_cache_.active() || kv_cache_.n_past + expanded_token_count(input_ids, image_embeds) > kv_cache_.capacity) {
                 LOG_ERROR("%s KV cache is full or not initialized", get_desc().c_str());
                 return {};
             }
-            auto get_graph = [&]() -> ggml_cgraph* {
-                return build_graph(input_ids,
+            const bool decode = input_ids.numel() == 1 && image_embeds.empty();
+            auto get_graph    = [&]() -> ggml_cgraph* {
+                return build_graph(decode ? decode_ids_ : input_ids,
                                    {},
                                    image_embeds,
                                    deepstack_image_embeds,
@@ -2971,9 +2982,30 @@ namespace LLM {
                                    true,
                                    true);
             };
-            auto logits = take_or_empty(GGMLRunner::compute(get_graph, n_threads, false));
+            sd::Tensor<float> logits;
+            if (decode) {
+                // The inputs build_graph() binds, written in place for the reused graph.
+                const int64_t n_past  = kv_cache_.n_past;
+                const int64_t n_kv    = std::min<int64_t>(GGML_PAD(n_past + 1, LLM_KV_CACHE_PAD), kv_cache_.capacity);
+                const int pos         = kv_cache_.next_pos;
+                decode_ids_.data()[0] = input_ids.data()[0];
+                input_pos_vec.resize(4);
+                input_pos_vec[0] = input_pos_vec[1] = input_pos_vec[2] = pos;
+                input_pos_vec[3]                                       = 0;
+                attention_mask_vec.resize(n_kv);
+                for (int64_t i = 0; i < n_kv; i++) {
+                    attention_mask_vec[i] = i <= n_past ? 0.f : -INFINITY;
+                }
+                kv_rows_vec_.resize(1);
+                kv_rows_vec_[0]    = static_cast<int32_t>(n_past);
+                kv_cache_.n_kv     = n_kv;
+                const uint64_t key = (static_cast<uint64_t>(kv_cache_.capacity) << 32) | static_cast<uint64_t>(n_kv);
+                logits             = take_or_empty(compute_reusable(key, get_graph, n_threads));
+            } else {
+                logits = take_or_empty(GGMLRunner::compute(get_graph, n_threads, false));
+            }
             if (!logits.empty()) {
-                const int64_t n_tokens = input_ids.numel();
+                const int64_t n_tokens = expanded_token_count(input_ids, image_embeds);
                 kv_cache_.n_past += n_tokens;
                 // Section 0 of the last token; text positions only ever grow by one.
                 kv_cache_.next_pos = input_pos_vec[n_tokens - 1] + 1;
@@ -3012,7 +3044,7 @@ namespace LLM {
                       const std::function<bool(int32_t, const sd::Tensor<float>&)>& on_token = nullptr) {
             tokens.clear();
             release_vision_buffers();
-            bool ok = max_new_tokens > 0 && init_kv_cache(input_ids.numel() + max_new_tokens);
+            bool ok = max_new_tokens > 0 && init_kv_cache(expanded_token_count(input_ids, image_embeds) + max_new_tokens);
             if (ok) {
                 auto logits = compute_logits_cached(n_threads, input_ids, image_embeds, deepstack_image_embeds, image_grids);
                 while (true) {

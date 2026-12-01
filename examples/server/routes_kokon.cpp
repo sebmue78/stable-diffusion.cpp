@@ -231,7 +231,10 @@ json kokon_capabilities(const ServerRuntime& runtime) {
             upscale = upscale || entry.image_upscale_factor > 0;
         }
     }
+    // 2: the one-context engine, which rejects image_preprocess and ref_image_args (it applies each
+    // model's own reference rules).
     return {
+        {"kokon_api", 2},
         {"upscale", upscale},
         {"text_generation", text_generation_available(runtime)},
         {"max_upscale_width", k_max_upscale_dimension},

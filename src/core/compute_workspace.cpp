@@ -96,6 +96,7 @@ namespace sd {
         }
         if (ensure_host_memory && !ensure_host_memory(host_bytes))
             return false;
+        ++epoch_;
         ggml_backend_sched_reset(scheduler_);
         assign_nodes(scheduler_, graph);
         // Scheduler allocation rewrites sources. Split the execution graph only once.
@@ -298,10 +299,24 @@ namespace sd {
         return true;
     }
 
+    bool ComputeWorkspace::recompute(ggml_cgraph* graph, int n_threads) {
+        if (active_ || scheduler_ == nullptr) {
+            return false;
+        }
+        if (sd_backend_is_cpu(backend_)) {
+            sd_backend_cpu_set_n_threads(backend_, n_threads);
+        }
+        if (cpu_backend_ != nullptr) {
+            sd_backend_cpu_set_n_threads(cpu_backend_, n_threads);
+        }
+        return ggml_backend_sched_graph_compute(scheduler_, graph) == GGML_STATUS_SUCCESS;
+    }
+
     bool ComputeWorkspace::release_scheduler() {
         if (active_) {
             return false;
         }
+        ++epoch_;
         if (scheduler_ != nullptr) {
             const int n_backends = ggml_backend_sched_get_n_backends(scheduler_);
             for (int i = 0; i < n_backends; ++i) {

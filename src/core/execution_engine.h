@@ -65,6 +65,9 @@ namespace sd {
         bool prefetch_enabled_       = false;
         // Buffers the runner owns across graphs besides its caches (e.g. an LLM KV cache).
         std::function<size_t(ggml_backend_t)> persistent_bytes_;
+        // The last graph that ran as one segment, still allocated while the workspace epoch matches.
+        ggml_cgraph* replayable_graph_ = nullptr;
+        uint64_t replayable_epoch_     = 0;
 
         size_t resident_bytes(ggml_backend_t backend) const;
         uintptr_t owner_id() const { return reinterpret_cast<uintptr_t>(this); }
@@ -108,6 +111,10 @@ namespace sd {
         void release_params(ExecutionSession& session, const std::vector<ggml_tensor*>& params);
         // Makes room for `bytes` the runner allocates itself on `backend` (moves other weights off the device).
         bool reserve_runtime_bytes(ExecutionSession& session, ggml_backend_t backend, size_t bytes);
+        // Runs `graph` again without rebuilding or reallocating it, when it was the session's last graph,
+        // ran as one segment and nothing was allocated since. The caller has written the new inputs.
+        bool can_replay(const ExecutionSession& session, ggml_cgraph* graph) const;
+        bool replay(ExecutionSession& session, ggml_cgraph* graph, int n_threads);
         bool ensure_capacity(DeviceResidencyManager& manager,
                              const DeviceMemoryRequest& request,
                              const std::vector<ggml_tensor*>& required_params,
