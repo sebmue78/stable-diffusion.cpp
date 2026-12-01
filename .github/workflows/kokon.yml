@@ -432,7 +432,7 @@ jobs:
           merge-multiple: true
       - name: Tools
         run: |
-          if command -v apt-get >/dev/null; then apt-get update -qq && apt-get install -y -qq unzip libgomp1 libvulkan1 >/dev/null
+          if command -v apt-get >/dev/null; then apt-get -o Acquire::Retries=5 update -qq && apt-get -o Acquire::Retries=5 install -y -qq unzip libgomp1 libvulkan1 >/dev/null
           else dnf install -y -q unzip libgomp vulkan-loader /usr/bin/ldd; fi
       - name: CPU engine starts
         run: |
@@ -452,9 +452,11 @@ jobs:
           ldd sd-server libggml-cuda.so | grep 'not found' | sort -u
           ! ldd sd-server libggml-cuda.so | grep 'not found' | grep -v 'libcuda.so.1'
 
+  # macOS jobs run on macos-26: on this fork the macos-15 arm64 runners were never acquired (four runs in a row,
+  # "not acquired ... capacity constraints"). The deployment target keeps the binaries at macOS 15 (checked below).
   macos:
     needs: meta
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
         with:
@@ -498,15 +500,16 @@ jobs:
           name: engine-macos
           path: "*.zip"
 
-  # The engine must start on the oldest supported macOS and see the Metal device.
+  # The engine must start and see the Metal device. On macos-26 (see above): that it runs on macOS 15 rests on the
+  # minos check of the build job and on users of macOS 15.
   macos-smoke:
     needs: macos
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: engine-macos
-      - name: Engine starts on macOS 15
+      - name: Engine starts
         run: |
           sw_vers
           mkdir e && cd e && unzip -q ../*.zip
