@@ -3,7 +3,9 @@
 #
 # Differences from upstream: Linux builds on Ubuntu 22.04 (upstream's 24.04 binaries need glibc 2.38) and adds
 # CUDA; macOS targets 15.0 (upstream's binaries need macOS 26). ggml is upstream's (leejet/ggml), like
-# upstream's build; CUDA graphs stay at ggml's default.
+# upstream's build. CUDA builds turn on CUDA graphs (GGML_CUDA_GRAPHS=ON): ggml captures a graph only after it ran
+# twice unchanged, which the replayed text-decode graphs do. Without them Prompt+ decoded at 50 tok/s instead of
+# 108 on an RTX 3090 (Windows 11, Qwen3-VL 8B Q4_K_M). GGML_CUDA_DISABLE_GRAPHS=1 turns them off at run time.
 #
 # A push to kokon builds and smoke-tests everything and, when every job passes, publishes the run's engines as a
 # prerelease (manual runs publish only with create_release). The tag is kokon-<commit count>-<short sha>, like
@@ -63,7 +65,7 @@ jobs:
           - build: cpu
             defines: "-DGGML_NATIVE=OFF -DSD_BUILD_SHARED_LIBS=ON -DSD_BUILD_SHARED_GGML_LIB=ON -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON"
           - build: cuda12
-            defines: "-DSD_CUDA=ON -DSD_BUILD_SHARED_LIBS=ON -DCMAKE_CUDA_FLAGS='-Xcudafe \"--diag_suppress=177\" -Xcudafe \"--diag_suppress=550\"' -DGGML_NATIVE=OFF -DSD_BUILD_SHARED_GGML_LIB=ON -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON"
+            defines: "-DSD_CUDA=ON -DGGML_CUDA_GRAPHS=ON -DSD_BUILD_SHARED_LIBS=ON -DCMAKE_CUDA_FLAGS='-Xcudafe \"--diag_suppress=177\" -Xcudafe \"--diag_suppress=550\"' -DGGML_NATIVE=OFF -DSD_BUILD_SHARED_GGML_LIB=ON -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON"
           - build: vulkan
             defines: "-DSD_VULKAN=ON -DSD_BUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DSD_BUILD_SHARED_GGML_LIB=ON -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON"
     steps:
@@ -297,7 +299,7 @@ jobs:
           case "${{ matrix.build }}" in
             cpu) DEFINES="" ;;
             vulkan) DEFINES="-DSD_VULKAN=ON" ;;
-            cuda12) DEFINES="-DSD_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=$CUDA_ARCHS" ;;
+            cuda12) DEFINES="-DSD_CUDA=ON -DGGML_CUDA_GRAPHS=ON -DCMAKE_CUDA_ARCHITECTURES=$CUDA_ARCHS" ;;
           esac
           cmake -B build -DCMAKE_BUILD_TYPE=Release $DEFINES $COMMON_DEFINES
           cmake --build build --config Release -j "$(nproc)"
