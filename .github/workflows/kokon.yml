@@ -452,11 +452,12 @@ jobs:
           ldd sd-server libggml-cuda.so | grep 'not found' | sort -u
           ! ldd sd-server libggml-cuda.so | grep 'not found' | grep -v 'libcuda.so.1'
 
-  # macOS jobs run on macos-26: on this fork the macos-15 arm64 runners were never acquired (four runs in a row,
-  # "not acquired ... capacity constraints"). The deployment target keeps the binaries at macOS 15 (checked below).
+  # macOS jobs run on GitHub's Intel Macs (macos-15-intel): on this fork the Apple Silicon runners were never
+  # acquired (macos-15 four runs in a row, macos-26 twice: "capacity constraints"). The build is universal, so
+  # the arm64 slice is cross-built here; the deployment target keeps the binaries at macOS 15 (checked below).
   macos:
     needs: meta
-    runs-on: macos-26
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
         with:
@@ -500,11 +501,11 @@ jobs:
           name: engine-macos
           path: "*.zip"
 
-  # The engine must start and see the Metal device. On macos-26 (see above): that it runs on macOS 15 rests on the
-  # minos check of the build job and on users of macOS 15.
+  # The engine must start and see the Metal device. On the Intel runner (see above) this runs the x86_64 slice;
+  # the arm64 slice rests on the build job's checks and on users of Apple Silicon Macs.
   macos-smoke:
     needs: macos
-    runs-on: macos-26
+    runs-on: macos-15-intel
     steps:
       - uses: actions/download-artifact@v4
         with:
