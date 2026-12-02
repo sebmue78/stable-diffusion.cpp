@@ -1,0 +1,106 @@
+# Kokon: a quick Windows Vulkan engine build for testing a fix on a real PC (about 30 minutes instead of the full
+# run). Push to branch kokon-test; the zip is a workflow artifact, never a release.
+name: Kokon test build
+
+on:
+  push:
+    branches: [kokon-test]
+  workflow_dispatch:
+
+env:
+  VULKAN_VERSION: 1.4.328.1
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - build: vulkan
+            defines: "-DSD_VULKAN=ON -DSD_BUILD_SHARED_LIBS=ON -DGGML_NATIVE=OFF -DSD_BUILD_SHARED_GGML_LIB=ON -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.1
+
+      - name: CUDA toolkit
+        id: cuda-toolkit
+        if: matrix.build == 'cuda12'
+        uses: Jimver/cuda-toolkit@v0.2.22
+        with:
+          cuda: "12.8.1"
+          method: "network"
+          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "thrust", "visual_studio_integration"]'
+
+      - name: Vulkan SDK
+        if: matrix.build == 'vulkan'
+        run: |
+          curl.exe -o $env:RUNNER_TEMP/VulkanSDK-Installer.exe -L "https://sdk.lunarg.com/sdk/download/${env:VULKAN_VERSION}/windows/vulkansdk-windows-X64-${env:VULKAN_VERSION}.exe"
+          & "$env:RUNNER_TEMP\VulkanSDK-Installer.exe" --accept-licenses --default-answer --confirm-command install
+          Add-Content $env:GITHUB_ENV "VULKAN_SDK=C:\VulkanSDK\${env:VULKAN_VERSION}"
+          Add-Content $env:GITHUB_PATH "C:\VulkanSDK\${env:VULKAN_VERSION}\bin"
+
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Build
+        run: |
+          $archs = if ("${{ matrix.build }}" -eq "cuda12") { "-DCMAKE_CUDA_ARCHITECTURES=$env:CUDA_ARCHS" } else { "" }
+          cmake -B build -DCMAKE_CXX_FLAGS='/bigobj' -G Ninja -DCMAKE_C_COMPILER=cl.exe -DCMAKE_CXX_COMPILER=cl.exe -DCMAKE_BUILD_TYPE=Release ${{ matrix.defines }} $archs
+          cmake --build build
+
+      - name: Pack
+        run: |
+          $bin = if (Test-Path .\build\bin\Release\stable-diffusion.dll) { ".\build\bin\Release" } else { ".\build\bin" }
+          if (-not (Test-Path "$bin\stable-diffusion.dll")) { ls .\build\bin; throw "stable-diffusion.dll not found" }
+          Copy-Item ggml/LICENSE "$bin\ggml.txt"
+          Copy-Item LICENSE "$bin\stable-diffusion.cpp.txt"
+          7z a "sd-kokon-test-bin-win-${{ matrix.build }}-x64.zip" "$bin\*"
+          if ("${{ matrix.build }}" -eq "cuda12") {
+            $dst = ".\cudart\"
+            robocopy "${{ steps.cuda-toolkit.outputs.CUDA_PATH }}\bin" $dst cudart64_*.dll cublas64_*.dll cublasLt64_*.dll
+            if ($LASTEXITCODE -ge 8) { throw "robocopy failed" }
+            7z a cudart-sd-bin-win-cu12-x64.zip "$dst*"
+          }
+          Get-ChildItem *.zip
+
+      # The CPU and Vulkan engines must start. The CUDA engine links nvcuda.dll, which only the NVIDIA driver provides
+      # (none in CI), so it is checked like on Linux: every other DLL it needs must be in the package or in Windows.
+      - name: Smoke test
+        run: |
+          mkdir smoke; cd smoke
+          7z x -y "..\sd-kokon-test-bin-win-${{ matrix.build }}-x64.zip" | Out-Null
+          if ("${{ matrix.build }}" -eq "cuda12") {
+            7z x -y ..\cudart-sd-bin-win-cu12-x64.zip | Out-Null
+            $missing = @()
+            foreach ($f in @("sd-server.exe", "stable-diffusion.dll") + (Get-ChildItem ggml*.dll).Name) {
+              $deps = dumpbin /dependents $f | Where-Object { $_ -match '^\s+\S+\.dll$' } | ForEach-Object { $_.Trim() }
+              foreach ($d in $deps) {
+                if ($d -ieq "nvcuda.dll" -or (Test-Path $d) -or (Test-Path "$env:WINDIR\System32\$d") -or $d -like "api-ms-win-*") { continue }
+                $missing += "$f -> $d"
+              }
+            }
+            $missing | Sort-Object -Unique
+            if ($missing) { throw "unresolved DLLs" }
+            $global:LASTEXITCODE = 0
+            exit 0
+          }
+          cmd /c ".\sd-server.exe --help > help.txt 2>&1"
+          Get-Content help.txt -TotalCount 5
+          if (-not (Select-String -Path help.txt -Pattern "usage" -Quiet)) { throw "sd-server did not start" }
+          # --help may exit non-zero; the runner would fail the step on the last exit code.
+          $global:LASTEXITCODE = 0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-win-${{ matrix.build }}
+          path: "*.zip"
+

@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cstdlib>
 #include <exception>
 #include <utility>
 
@@ -182,7 +183,20 @@ GGMLRunner::GGMLRunner(ggml_backend_t backend,
     execution_session_.set_persistent_bytes([this](ggml_backend_t b) { return persistent_buffer_bytes(b); });
 }
 
+// Replaying a kept graph is verified on CUDA only. With the Vulkan engine Prompt+ (Qwen3-VL 8B, weights in RAM)
+// crashed the server on an RTX 3090 (Windows 11), so other backends rebuild the graph each step.
+// SD_KOKON_GRAPH_REPLAY=0 or 1 overrides.
+static bool graph_replay_allowed(ggml_backend_t backend) {
+    if (const char* v = std::getenv("SD_KOKON_GRAPH_REPLAY")) {
+        return v[0] == '1';
+    }
+    return backend != nullptr && sd_backend_is(backend, "CUDA");
+}
+
 std::optional<sd::Tensor<float>> GGMLRunner::compute_reusable(uint64_t key, get_graph_cb_t get_graph, int n_threads) {
+    if (!graph_replay_allowed(runtime_backend)) {
+        return compute(get_graph, n_threads, false);
+    }
     auto& reuse = reusable_graph_;
     if (reuse.valid && reuse.key == key && !graph_active_ && execution_engine_->can_replay(execution_session_, reuse.graph) &&
         std::all_of(reuse.params_data.begin(), reuse.params_data.end(),
