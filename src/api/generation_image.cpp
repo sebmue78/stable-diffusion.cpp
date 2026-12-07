@@ -50,7 +50,7 @@ namespace sd::api {
         const auto scale         = std::max(double(width) / sd_tensor_dim(tensor, 1), double(height) / sd_tensor_dim(tensor, 2));
         const auto resize_width  = int(std::ceil(sd_tensor_dim(tensor, 1) * scale));
         const auto resize_height = int(std::ceil(sd_tensor_dim(tensor, 2) * scale));
-        request.fields["references"] += request.render("image_reference", {{"name", name}, {"channels", request.definition.geometry.image_channels}, {"width", width}, {"height", height}, {"center_crop", version == VERSION_FIBO2}, {"resize_width", resize_width}, {"resize_height", resize_height}, {"crop_x", (resize_width - width) / 2}, {"crop_y", (resize_height - height) / 2}, {"mode", literal(sd_version_is_minimax_h3_image(version) ? "lanczos" : "bilinear")}, {"encode", encode}, {"augment", version == VERSION_MINIMAX_H3_IMAGE}, {"latent", "reference_latent_" + std::to_string(index)}});
+        request.fields["references"] += request.render("image_reference", {{"name", name}, {"channels", request.definition.geometry.image_channels}, {"width", width}, {"height", height}, {"center_crop", version == VERSION_FIBO2}, {"resize_width", resize_width}, {"resize_height", resize_height}, {"crop_x", (resize_width - width) / 2}, {"crop_y", (resize_height - height) / 2}, {"mode", literal(sd_version_is_minimax_h3_image(version) ? "lanczos" : "bilinear")}, {"encode", encode}, {"augment", version == VERSION_MINIMAX_H3_IMAGE}, {"posterior_mode", version == VERSION_MING_IMAGE}, {"latent", "reference_latent_" + std::to_string(index)}});
         return pixels;
     }
 
@@ -75,6 +75,7 @@ namespace sd::api {
         if (refs.empty() && !sd_version_is_unet_edit(version))
             return;
         const bool moss_edit  = version == VERSION_MOSS_IMAGE;
+        const bool ming       = version == VERSION_MING_IMAGE;
         const bool qwen_edit  = sd_version_is_qwen_image(version) && version != VERSION_QWEN_IMAGE_LAYERED;
         const bool has_vision = (moss_edit || qwen_edit) && prompt_has_vision(request);
         if (moss_edit && !has_vision)
@@ -97,7 +98,7 @@ namespace sd::api {
             request.fields["negative_predictor_options"] += ", reference_blocks = " + literal(blocks);
             request.fields["reference_predictor_options"] += ", reference_blocks = " + literal(blocks);
         }
-        if (has_vision || sd_version_is_minimax_h3_image(version) ||
+        if (has_vision || ming || sd_version_is_minimax_h3_image(version) ||
             version == VERSION_FIBO2 || sd_version_is_llada_image(version) || sd_version_is_krea2(version) ||
             sd_version_is_mage_flow(version) || sd_version_is_longcat(version) || sd_version_is_boogu_image(version)) {
             request.fields["prompt_options"] += ", media = [" + pixels + "]";
@@ -185,11 +186,13 @@ namespace sd::api {
         if (std::isfinite(image_scale) && image_scale != 1.f &&
             !sd_version_is_inpaint_or_unet_edit(version) && !reference_guidance)
             throw dgl::Error(SD_STATUS_UNSUPPORTED, "sample.guidance.img_cfg is not supported by this model with these inputs");
-        if (version != VERSION_QWEN_IMAGE_LAYERED && request.options && scalar_values(request.options).contains("qwen_image_layers"))
+        // Ming-Image-Layer: Ming-Image with the image to split as a reference.
+        const bool ming_layered = version == VERSION_MING_IMAGE && refs;
+        if (version != VERSION_QWEN_IMAGE_LAYERED && !ming_layered && request.options && scalar_values(request.options).contains("qwen_image_layers"))
             throw dgl::Error(SD_STATUS_UNSUPPORTED, "qwen_image_layers requires Qwen Image Layered");
         const bool image_guidance = (inpaint || sd_version_is_control(version) || (sd_version_is_unet_edit(version) && refs) || reference_guidance) && std::isfinite(image_scale) && image_scale != 1.f;
         request.flags             = {
-            {"has_init", bool(request.image.init_image.data)}, {"has_mask", mask}, {"mask_stage", mask || inpaint}, {"references", refs}, {"unet_edit", sd_version_is_unet_edit(version)}, {"inpaint_model", inpaint}, {"flux_fill", version == VERSION_FLUX_FILL}, {"flex", version == VERSION_FLEX_2}, {"control_image", control}, {"native_control", native_control}, {"controlnet", control && !native_control}, {"z_control", control && sd_version_is_z_image(version)}, {"image_guidance", image_guidance}, {"minit2i", sd_version_is_minit2i(version)}, {"ming", version == VERSION_MING_IMAGE}, {"ideogram", sd_version_is_ideogram4(version)}, {"separate_negative_model", false}, {"sdxl_zero", sd_version_is_sdxl(version) && text(request.image.negative_prompt).empty() && prediction != EDM_V_PRED}, {"layered", version == VERSION_QWEN_IMAGE_LAYERED}, {"ph3", version == VERSION_P_H3_IMAGE}, {"h3_reference_noise", version == VERSION_MINIMAX_H3_IMAGE && refs}, {"custom_sigmas", request.image.sample_params.custom_sigmas_count > 0}};
+            {"has_init", bool(request.image.init_image.data)}, {"has_mask", mask}, {"mask_stage", mask || inpaint}, {"references", refs}, {"unet_edit", sd_version_is_unet_edit(version)}, {"inpaint_model", inpaint}, {"flux_fill", version == VERSION_FLUX_FILL}, {"flex", version == VERSION_FLEX_2}, {"control_image", control}, {"native_control", native_control}, {"controlnet", control && !native_control}, {"z_control", control && sd_version_is_z_image(version)}, {"image_guidance", image_guidance}, {"minit2i", sd_version_is_minit2i(version)}, {"ming", version == VERSION_MING_IMAGE}, {"ideogram", sd_version_is_ideogram4(version)}, {"separate_negative_model", false}, {"sdxl_zero", sd_version_is_sdxl(version) && text(request.image.negative_prompt).empty() && prediction != EDM_V_PRED}, {"layered", version == VERSION_QWEN_IMAGE_LAYERED || ming_layered}, {"ming_layered", ming_layered}, {"ph3", version == VERSION_P_H3_IMAGE}, {"h3_reference_noise", version == VERSION_MINIMAX_H3_IMAGE && refs}, {"custom_sigmas", request.image.sample_params.custom_sigmas_count > 0}};
         request.fields["predictor_core"]          = request.fields["predictor_options"];
         request.flags["raw_reference"]            = version == VERSION_SD1_PIX2PIX;
         request.flags["reference_image_guidance"] = reference_guidance && image_guidance;
@@ -203,6 +206,12 @@ namespace sd::api {
         }
         request.fields["entry"] = mask || inpaint ? "image_inpaint" : refs || sd_version_is_unet_edit(version) ? "image_edit"
                                                                                                                : "image";
+        if (ming_layered) {
+            if (request.image.init_image.data)
+                throw dgl::Error(SD_STATUS_UNSUPPORTED, "Ming-Image-Layer takes the image to split as a reference image, not init_image");
+            request.fields["entry"]  = "image_layered";
+            request.values["layers"] = request.image.qwen_image_layers + 1;
+        }
         if (version == VERSION_QWEN_IMAGE_LAYERED) {
             if (request.image.init_image.data)
                 throw dgl::Error(SD_STATUS_UNSUPPORTED, "Qwen layered uses ref_images rather than init_image");

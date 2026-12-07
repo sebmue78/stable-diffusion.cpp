@@ -1863,21 +1863,52 @@ struct MingImageEmbedder : public Conditioner {
     void set_weight_adapter(const std::shared_ptr<WeightAdapter>& adapter) override { text_model->set_weight_adapter(adapter); }
     void runner_end() override { text_model->runner_end(); }
 
+    size_t max_reference_images() const override { return text_model->config.vision ? 8 : 0; }
+
     SDCondition get_learned_condition(int n_threads, const ConditionerParams& input) override {
-        if (input.ref_images != nullptr && !input.ref_images->empty()) {
-            LOG_ERROR("Ming-Image currently supports text-to-image only");
+        const size_t n_images = input.ref_images != nullptr ? input.ref_images->size() : 0;
+        if (n_images > 0 && !text_model->config.vision) {
+            LOG_ERROR("this Ming-Image text encoder has no vision tower; use the Ming-Image-Layer text encoder");
             return {};
         }
-        std::string prompt = sd::prompt_templates::ming_image(input.text, input.system_prompt, input.raw);
+        // Images lead the user turn, each "<image><imagePatch></image>", separated by blank lines.
+        std::string text = input.text;
+        if (n_images > 0 && !input.raw) {
+            std::string lead;
+            for (size_t i = 0; i < n_images; ++i)
+                lead += (i ? "\n\n" : "") + std::string("<image><imagePatch></image>");
+            text = lead + "\n" + text;
+        }
+        std::string prompt = sd::prompt_templates::ming_image(text, input.system_prompt, input.raw);
+        std::vector<int> encoded;
+        if (!tokenizer->encode(prompt, encoded, nullptr) || encoded.empty()) {
+            return {};
+        }
+        std::vector<MingImageTE::MingImageTextRunner::ImageEmbedding> embeddings;
+        embeddings.reserve(n_images);
         std::vector<int> tokens;
-        if (!tokenizer->encode(prompt, tokens, nullptr) || tokens.empty()) {
+        std::vector<std::pair<int64_t, const MingImageTE::MingImageTextRunner::ImageEmbedding*>> images;
+        for (int token : encoded) {
+            if (token != 157157 || embeddings.size() >= n_images) {
+                tokens.push_back(token);
+                continue;
+            }
+            embeddings.push_back(text_model->compute_image(n_threads, (*input.ref_images)[embeddings.size()]));
+            const auto& image = embeddings.back();
+            if (image.values.empty())
+                return {};
+            images.push_back({static_cast<int64_t>(tokens.size()), &image});
+            tokens.insert(tokens.end(), image.grid_h * image.grid_w, 157157);
+        }
+        if (embeddings.size() != n_images) {
+            LOG_ERROR("Ming-Image prompt lost an image placeholder while tokenizing");
             return {};
         }
         if (tokens.size() + 258 > 32768) {
             LOG_ERROR("Ming-Image prompt exceeds the text encoder context length");
             return {};
         }
-        auto output = text_model->compute(n_threads, tokens);
+        auto output = text_model->compute(n_threads, tokens, images);
         if (output.empty()) {
             return {};
         }
