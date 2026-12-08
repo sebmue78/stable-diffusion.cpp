@@ -568,6 +568,12 @@ SDVersion ModelLoader::get_sd_version() const {
             if (tensor_storage_map.find("model.diffusion_model.local_decoder.out_conv.weight") != tensor_storage_map.end()) {
                 return VERSION_Z_IMAGE_L2P;
             }
+            // Ming-Image-Layer keeps Z-Image's pad tokens; Comfy-Org's files name their family in
+            // the safetensors metadata ({"transformer": {"image_model": "ming_image"}}).
+            const auto config = metadata_.find("config");
+            if (config != metadata_.end() && config->second.find("\"ming_image\"") != std::string::npos) {
+                return VERSION_MING_IMAGE;
+            }
             if (tensor_storage_map.find("model.diffusion_model.x_pad_token") == tensor_storage_map.end()) {
                 // The pad tokens are part of the Z-Image architecture and always present in its
                 // checkpoints; Ming-Image shares the Lumina2 shape without them.
